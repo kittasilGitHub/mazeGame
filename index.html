@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>เขาวงกต</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; overflow: hidden; background: #111;
+    font-family: "Kanit", Tahoma, sans-serif;
+    user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+  #game {
+    position: fixed; inset: 0; display: block;
+    touch-action: none; cursor: crosshair;
+  }
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 12px; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.45);
+    pointer-events: none;
+  }
+  .hud-center {
+    text-align: center; line-height: 1.25; padding: 4px 14px; border-radius: 14px;
+    background: rgba(0,0,0,.38);
+  }
+  #stageName { font-size: 18px; font-weight: 800; }
+  #info { font-size: 14px; opacity: .95; }
+  .btn {
+    font-family: inherit; font-size: 15px; font-weight: 600;
+    border: 0; border-radius: 999px; padding: 8px 14px;
+    background: rgba(255,255,255,.92); color: #222; cursor: pointer;
+    box-shadow: 0 3px 0 rgba(0,0,0,.25); pointer-events: auto; white-space: nowrap;
+  }
+  .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.25); }
+  .btn.primary { background: #ffb703; }
+  #toast {
+    position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,.72); color: #fff; padding: 8px 18px; border-radius: 999px;
+    font-size: 17px; white-space: nowrap; opacity: 0; transition: opacity .25s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+  .overlay {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.45); padding: 16px;
+  }
+  .overlay.show { display: flex; }
+  .panel {
+    background: #fff; color: #222; border-radius: 24px; padding: 22px;
+    width: min(92vw, 460px); max-height: 92vh; overflow: auto;
+    box-shadow: 0 10px 40px rgba(0,0,0,.35); text-align: center;
+  }
+  .panel h1 { font-size: 30px; font-weight: 800; margin-bottom: 4px; }
+  .panel .sub { color: #555; font-size: 15px; margin-bottom: 12px; }
+  .panel .stat { font-size: 18px; margin: 8px 0 4px; }
+  .stages { display: grid; gap: 10px; }
+  .stage-btn {
+    display: flex; align-items: center; gap: 12px; text-align: left;
+    border: 0; border-radius: 16px; padding: 12px 14px; color: #fff; cursor: pointer;
+    font-family: inherit; box-shadow: 0 4px 0 rgba(0,0,0,.2);
+  }
+  .stage-btn:disabled { filter: grayscale(1); opacity: .55; cursor: not-allowed; }
+  .stage-btn .ico { font-size: 30px; }
+  .stage-btn .t { font-size: 18px; font-weight: 600; }
+  .stage-btn .d { font-size: 13px; opacity: .92; }
+  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  .row .btn { box-shadow: 0 3px 0 rgba(0,0,0,.2); color: #222; background: #eee; }
+  .row .btn.primary { background: #ffb703; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <button class="btn" id="btnMenu">☰ เลือกด่าน</button>
+  <div class="hud-center">
+    <div id="stageName"></div>
+    <div id="info"></div>
+  </div>
+  <button class="btn" id="btnRestart">↺ เริ่มใหม่</button>
+</div>
+
+<div id="toast"></div>
+
+<div class="overlay" id="menu">
+  <div class="panel">
+    <h1>🌀 เขาวงกต</h1>
+    <p class="sub">ลากนิ้วจาก START ไปถึง GOAL ห้ามชนกำแพงหรือสิ่งกีดขวาง</p>
+    <div class="stages" id="stageList"></div>
+  </div>
+</div>
+
+<div class="overlay" id="clear">
+  <div class="panel">
+    <h1 id="clearTitle"></h1>
+    <p class="stat" id="clearStat"></p>
+    <div class="row">
+      <button class="btn primary" id="btnNext">ด่านถัดไป</button>
+      <button class="btn" id="btnToMenu">เลือกด่าน</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- ข้อมูลด่าน 5 ด่าน ----------
+const STAGES = [
+  { name: 'ป่าดงดิบ', icon: '🌿', desc: 'เขาวงกตในป่าลึก มีงูคอยซุ่มอยู่',
+    size: 7, hazards: 3, period: 2.6, hazIcon: '🐍', goalIcon: '🍌',
+    bg: ['#b5e48c', '#2f7d4a'], wall: '#1f3d1a', paper: 'rgba(255,255,255,.80)', trail: '#ff7a00',
+    deco: ['🌴', '🦜', '🌿', '🍃'], card: '#2f7d4a', seed: 11 },
+  { name: 'ปราสาท', icon: '🏰', desc: 'ทางลับในปราสาท ระวังลูกไฟ',
+    size: 8, hazards: 4, period: 2.2, hazIcon: '🔥', goalIcon: '👑',
+    bg: ['#7c6fb8', '#2a2050'], wall: '#ece6f7', paper: 'rgba(40,30,70,.60)', trail: '#ffd166',
+    deco: ['🏰', '🕯️', '🦇', '🛡️'], card: '#5b4a9a', seed: 23 },
+  { name: 'อวกาศ', icon: '🚀', desc: 'ฝ่าทุ่งดาวเคราะห์น้อย',
+    size: 9, hazards: 6, period: 2.0, hazIcon: '☄️', goalIcon: '🌍',
+    bg: ['#1b1f4b', '#05060f'], wall: '#7aa8ff', paper: 'rgba(20,30,80,.65)', trail: '#7cffb2',
+    deco: ['⭐', '🪐', '🛸', '🌙'], card: '#1d3c8f', seed: 37 },
+  { name: 'ทะเลทราย', icon: '🏜️', desc: 'แดดแรง ระวังแมงป่องซุ่มโจมตี',
+    size: 10, hazards: 7, period: 1.8, hazIcon: '🦂', goalIcon: '💧',
+    bg: ['#ffe39a', '#e08a2e'], wall: '#7a3e12', paper: 'rgba(255,248,225,.75)', trail: '#1e88e5',
+    deco: ['🌵', '🐪', '☀️', '🏜️'], card: '#c76b1d', seed: 51 },
+  { name: 'สวนสนุก', icon: '🎡', desc: 'ลูกโป่งลอยวนไปมา ระวังให้ดี!',
+    size: 11, hazards: 9, period: 1.6, hazIcon: '🎈', goalIcon: '🎁',
+    bg: ['#ffd6ec', '#b8e8ff'], wall: '#6a1fa8', paper: 'rgba(255,255,255,.62)', trail: '#ff006e',
+    deco: ['🎡', '🎠', '🎪', '🍭'], card: '#d6336c', seed: 67 },
+];
+
+// ค่าคงที่ (หน่วย = 1 ช่องของเขาวงกต)
+const WH = 0.07;      // ครึ่งความหนาของกำแพง
+const PR = 0.11;      // รัศมีของนิ้ว/ตัวผู้เล่น
+const HR = 0.13;      // รัศมีของสิ่งกีดขวาง
+const AMP = 0.27;     // ระยะแกว่งของสิ่งกีดขวาง (ต้อง >= PR+HR เพื่อให้ผ่านทางขนานได้ในจังหวะที่เหมาะ)
+const GOAL_R = 0.38;  // รัศมีที่ถือว่าถึงเส้นชัย
+const STEP = 0.04;    // ระยะย่อยในการตรวจการชน
+const START = { x: 0.5, y: 0.5 };
+
+const $ = id => document.getElementById(id);
+const canvas = $('game');
+const ctx = canvas.getContext('2d');
+let dpr = 1;
+
+const G = {
+  state: 'menu',        // 'menu' | 'play' | 'clear'
+  stageIdx: 0,
+  maze: null,
+  L: null,              // layout: s = px ต่อหน่วย, ox/oy = จุดเริ่มกระดานในหน้าจอ
+  trail: [],
+  pos: { x: START.x, y: START.y },
+  dragging: false,
+  pointerId: null,
+  dead: false,
+  failUntil: 0,
+  attempts: 0,
+  timerStart: 0,
+  clearedTime: 0,
+  toastTimer: 0,
+};
+
+// ---------- สุ่มแบบมี seed (ให้เขาวงกตแต่ละด่านเหมือนเดิมทุกครั้ง) ----------
+function rng(seed) {
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// ---------- สร้างเขาวงกต ----------
+function makeStage(idx) {
+  const s = STAGES[idx];
+  const rand = rng(s.seed);
+  const n = s.size;
+
+  // H[r][c] = กำแพงเหนือช่อง (r,c), V[r][c] = กำแพงซ้ายของช่อง (r,c)
+  const H = [], V = [];
+  for (let r = 0; r <= n; r++) H.push(Array(n).fill(true));
+  for (let r = 0; r < n; r++) V.push(Array(n + 1).fill(true));
+
+  // Recursive backtracker
+  const seen = Array.from({ length: n }, () => Array(n).fill(false));
+  const stack = [[0, 0]];
+  seen[0][0] = true;
+  while (stack.length) {
+    const [r, c] = stack[stack.length - 1];
+    const nb = [];
+    if (r > 0 && !seen[r - 1][c]) nb.push([r - 1, c, 'up']);
+    if (r < n - 1 && !seen[r + 1][c]) nb.push([r + 1, c, 'down']);
+    if (c > 0 && !seen[r][c - 1]) nb.push([r, c - 1, 'left']);
+    if (c < n - 1 && !seen[r][c + 1]) nb.push([r, c + 1, 'right']);
+    if (!nb.length) { stack.pop(); continue; }
+    const [nr, nc, dir] = nb[Math.floor(rand() * nb.length)];
+    seen[nr][nc] = true;
+    if (dir === 'up') H[r][c] = false;
+    else if (dir === 'down') H[r + 1][c] = false;
+    else if (dir === 'left') V[r][c] = false;
+    else V[r][c + 1] = false;
+    stack.push([nr, nc]);
+  }
+
+  // เปิดทางเพิ่มบ้าง (ลดทางตัน) ให้มีหลายเส้นทาง
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const sides = [
+      { ok: r > 0,     get: () => H[r][c],     set: () => { H[r][c] = false; } },
+      { ok: r < n - 1, get: () => H[r + 1][c], set: () => { H[r + 1][c] = false; } },
+      { ok: c > 0,     get: () => V[r][c],     set: () => { V[r][c] = false; } },
+      { ok: c < n - 1, get: () => V[r][c + 1], set: () => { V[r][c + 1] = false; } },
+    ];
+    const open = sides.filter(x => !x.get()).length;
+    if (open === 1 && rand() < 0.5) {
+      const closed = sides.filter(x => x.ok && x.get());
+      if (closed.length) closed[Math.floor(rand() * closed.length)].set();
+    }
+  }
+
+  // ทางเข้า (ซ้ายบน) และทางออก (ขวาล่าง)
+  V[0][0] = false;
+  V[n - 1][n] = false;
+
+  // เส้นกำแพงทั้งหมด [x1,y1,x2,y2]
+  const segs = [];
+  for (let r = 0; r <= n; r++) for (let c = 0; c < n; c++) if (H[r][c]) segs.push([c, r, c + 1, r]);
+  for (let r = 0; r < n; r++) for (let c = 0; c <= n; c++) if (V[r][c]) segs.push([c, r, c, r + 1]);
+
+  // สิ่งกีดขวาง: อยู่ในช่อง ขยับไปมาในช่องนั้น ไม่ทับกำแพง และไม่อยู่ใกล้จุดเริ่ม/จุดจบ
+  const cand = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const dS = r + c;
+    const dG = (n - 1 - r) + (n - 1 - c);
+    if (dS > 1 && dG > 1) cand.push([r, c]);
+  }
+  for (let i = cand.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [cand[i], cand[j]] = [cand[j], cand[i]];
+  }
+  const hazards = cand.slice(0, s.hazards).map(([r, c]) => {
+    const horiz = rand() < 0.5;
+    return {
+      cx: c + 0.5, cy: r + 0.5,
+      dx: horiz ? 1 : 0, dy: horiz ? 0 : 1,
+      amp: AMP,
+      phase: rand() * Math.PI * 2,
+      period: s.period * (0.8 + rand() * 0.4),
+    };
+  });
+
+  return { n, segs, hazards, goal: { x: n - 0.5, y: n - 0.5 } };
+}
+
+// ---------- การตรวจการชน ----------
+function distSeg(px, py, x1, y1, x2, y2) {
+  const vx = x2 - x1, vy = y2 - y1;
+  let t = ((px - x1) * vx + (py - y1) * vy) / (vx * vx + vy * vy);
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(x1 + t * vx - px, y1 + t * vy - py);
+}
+
+function hitWall(x, y) {
+  for (const s of G.maze.segs) {
+    if (distSeg(x, y, s[0], s[1], s[2], s[3]) < WH + PR) return true;
+  }
+  return false;
+}
+
+// นอกกระดานนับเป็นชน ยกเว้นทางเข้า/ทางออก
+function outsideBlocked(x, y, n) {
+  if (x >= 0 && x <= n && y >= 0 && y <= n) return false;
+  if (x < 0 && y >= 0 && y <= 1) return false;          // ทางเข้า
+  if (x > n && y >= n - 1 && y <= n) return false;      // ทางออก
+  return true;
+}
+
+function hazardPos(h, t) {
+  const off = Math.sin(2 * Math.PI * t / h.period + h.phase) * h.amp;
+  return { x: h.cx + h.dx * off, y: h.cy + h.dy * off };
+}
+
+function hitHazard(x, y, t) {
+  for (const h of G.maze.hazards) {
+    const p = hazardPos(h, t);
+    if (Math.hypot(p.x - x, p.y - y) < HR + PR) return true;
+  }
+  return false;
+}
+
+function blocked(x, y, t) {
+  return outsideBlocked(x, y, G.maze.n) || hitWall(x, y) || hitHazard(x, y, t);
+}
+
+// ---------- การเคลื่อนที่/สถานะ ----------
+function moveTo(target) {
+  const from = G.pos;
+  const dx = target.x - from.x, dy = target.y - from.y;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / STEP));
+  const t = performance.now() / 1000;
+  for (let i = 1; i <= steps; i++) {
+    const x = from.x + dx * i / steps, y = from.y + dy * i / steps;
+    if (blocked(x, y, t)) { fail(); return; }
+    G.pos = { x, y };
+    G.trail.push(G.pos);
+    if (Math.hypot(x - G.maze.goal.x, y - G.maze.goal.y) < GOAL_R) { win(); return; }
+  }
+}
+
+function fail() {
+  G.attempts++;
+  G.dragging = false;
+  G.dead = true;
+  G.failUntil = performance.now() + 800;
+  showToast('💥 ชนแล้ว! ลองใหม่อีกครั้ง');
+}
+
+function resetAttempt() {
+  G.dead = false;
+  G.dragging = false;
+  G.trail = [];
+  G.pos = { x: START.x, y: START.y };
+}
+
+function win() {
+  G.dragging = false;
+  G.dead = false;
+  G.state = 'clear';
+  G.clearedTime = (performance.now() - G.timerStart) / 1000;
+  const i = G.stageIdx;
+  setUnlocked(Math.max(getUnlocked(), Math.min(i + 2, STAGES.length)));
+  const last = i === STAGES.length - 1;
+  $('clearTitle').textContent = last ? '🎉 จบเกมแล้ว!' : `ผ่านด่าน ${i + 1} แล้ว!`;
+  $('clearStat').textContent = last
+    ? `ผ่านครบ 5 ด่าน · ใช้เวลา ${fmt(G.clearedTime)} · ชน ${G.attempts} ครั้ง`
+    : `ใช้เวลา ${fmt(G.clearedTime)} · ชน ${G.attempts} ครั้ง`;
+  $('btnNext').style.display = last ? 'none' : '';
+  showOverlay('clear');
+}
+
+// ---------- ด่านที่ปลดล็อก (เก็บใน localStorage) ----------
+function getUnlocked() {
+  try { return Math.max(1, parseInt(localStorage.getItem('mazeGame.unlocked')) || 1); }
+  catch (e) { return 1; }
+}
+function setUnlocked(v) {
+  try { localStorage.setItem('mazeGame.unlocked', String(v)); } catch (e) {}
+}
+
+// ---------- UI ----------
+function showOverlay(id) {
+  ['menu', 'clear'].forEach(k => $(k).classList.toggle('show', k === id));
+}
+
+function showToast(text) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(G.toastTimer);
+  G.toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+}
+
+function fmt(sec) {
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+function buildMenu() {
+  const list = $('stageList');
+  list.innerHTML = '';
+  const unlocked = getUnlocked();
+  STAGES.forEach((s, i) => {
+    const locked = i + 1 > unlocked;
+    const b = document.createElement('button');
+    b.className = 'stage-btn';
+    b.style.background = s.card;
+    b.disabled = locked;
+    b.innerHTML =
+      `<span class="ico">${s.icon}</span>` +
+      `<span><div class="t">ด่าน ${i + 1}: ${s.name}</div>` +
+      `<div class="d">${s.desc}${locked ? ' · 🔒 ผ่านด่านก่อนหน้าเพื่อปลดล็อก' : ''}</div></span>`;
+    b.onclick = () => startStage(i);
+    list.appendChild(b);
+  });
+}
+
+function openMenu() {
+  G.state = 'menu';
+  buildMenu();
+  showOverlay('menu');
+}
+
+function startStage(i) {
+  G.stageIdx = i;
+  G.maze = makeStage(i);
+  G.state = 'play';
+  G.attempts = 0;
+  G.timerStart = 0;
+  G.clearedTime = 0;
+  resetAttempt();
+  layout();
+  showOverlay(null);
+  $('stageName').textContent = `ด่าน ${i + 1}: ${STAGES[i].name} ${STAGES[i].icon}`;
+  showToast('ลากนิ้วจาก START ไปยัง GOAL');
+}
+
+function layout() {
+  const W = innerWidth, H = innerHeight;
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  if (!G.maze) return;
+  const n = G.maze.n;
+  const topPad = 72, botPad = 16;
+  const availW = W - 16, availH = H - topPad - botPad;
+  const s = Math.min(availW / (n + 2.6), availH / (n + 1.2));
+  G.L = { s, ox: (W - s * n) / 2, oy: topPad + (availH - s * n) / 2 };
+}
+
+function toUnits(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left - G.L.ox) / G.L.s, y: (e.clientY - r.top - G.L.oy) / G.L.s };
+}
+
+// ---------- รับการลากนิ้ว/เมาส์ ----------
+canvas.addEventListener('pointerdown', e => {
+  if (G.state !== 'play' || G.dead || G.dragging || !G.L) return;
+  const p = toUnits(e);
+  if (Math.hypot(p.x - START.x, p.y - START.y) > 0.6) return;   // ต้องเริ่มที่ START
+  canvas.setPointerCapture(e.pointerId);
+  G.dragging = true;
+  G.pointerId = e.pointerId;
+  G.trail = [{ x: START.x, y: START.y }];
+  G.pos = { x: START.x, y: START.y };
+  if (!G.timerStart) G.timerStart = performance.now();
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (!G.dragging || e.pointerId !== G.pointerId || !G.L) return;
+  moveTo(toUnits(e));
+});
+
+function endDrag(e) {
+  if (!G.dragging || e.pointerId !== G.pointerId) return;
+  resetAttempt();   // ยกนิ้วก่อนถึงเส้นชัย = เริ่มเส้นใหม่ (ไม่นับว่าชน)
+}
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- อัปเดต/วาด ----------
+function tick(now) {
+  if (G.state !== 'play' || !G.maze) return;
+  if (G.dead) {
+    if (now > G.failUntil) resetAttempt();
+  } else if (G.dragging) {
+    if (hitHazard(G.pos.x, G.pos.y, now / 1000)) fail();
+  }
+  const elapsed = G.timerStart ? (now - G.timerStart) / 1000 : 0;
+  $('info').textContent = `ชน ${G.attempts} ครั้ง · ⏱ ${fmt(elapsed)}`;
+}
+
+function draw(t) {
+  const W = innerWidth, H = innerHeight;
+  const st = STAGES[G.stageIdx];
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, st.bg[0]);
+  g.addColorStop(1, st.bg[1]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  if (G.state === 'menu' || !G.maze || !G.L) return;
+
+  const m = G.maze, n = m.n, L = G.L;
+  ctx.setTransform(dpr * L.s, 0, 0, dpr * L.s, dpr * L.ox, dpr * L.oy);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // ของตกแต่งที่มุมนอกกระดาน
+  ctx.font = '0.6px Kanit, "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+  const corners = [[-0.75, -0.45], [n + 0.75, -0.45], [-0.75, n + 0.45], [n + 0.75, n + 0.45]];
+  corners.forEach((p, i) => ctx.fillText(st.deco[i], p[0], p[1]));
+
+  // พื้นกระดาน
+  ctx.fillStyle = st.paper;
+  ctx.fillRect(0, 0, n, n);
+
+  // กำแพง
+  ctx.strokeStyle = st.wall;
+  ctx.lineWidth = 2 * WH;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const [x1, y1, x2, y2] of m.segs) { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
+  ctx.stroke();
+
+  // ป้าย START / GOAL และลูกศรทางเข้า-ออก
+  ctx.fillStyle = st.wall;
+  ctx.font = '700 0.28px Kanit, sans-serif';
+  ctx.fillText('START', -0.75, 0.5);
+  ctx.fillText('GOAL', n + 0.75, n - 0.5);
+  ctx.strokeStyle = st.wall;
+  ctx.lineWidth = 0.06;
+  ctx.beginPath();
+  ctx.moveTo(-0.3, 0.5); ctx.lineTo(-0.1, 0.5);
+  ctx.moveTo(n + 0.3, n - 0.5); ctx.lineTo(n + 0.1, n - 0.5);
+  ctx.stroke();
+  ctx.fillStyle = st.wall;
+  ctx.beginPath();
+  ctx.moveTo(-0.02, 0.5); ctx.lineTo(-0.15, 0.42); ctx.lineTo(-0.15, 0.58); ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(n + 0.02, n - 0.5); ctx.lineTo(n + 0.15, n - 0.42); ctx.lineTo(n + 0.15, n - 0.58); ctx.closePath(); ctx.fill();
+
+  // จุดเริ่ม
+  ctx.beginPath();
+  ctx.arc(START.x, START.y, 0.3, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = 0.07;
+  ctx.strokeStyle = st.trail;
+  ctx.stroke();
+
+  // จุดจบ
+  ctx.beginPath();
+  ctx.arc(m.goal.x, m.goal.y, 0.36, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff6c2';
+  ctx.fill();
+  ctx.strokeStyle = '#ffb703';
+  ctx.stroke();
+  ctx.font = '0.5px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+  ctx.fillText(st.goalIcon, m.goal.x, m.goal.y + 0.02);
+
+  // สิ่งกีดขวาง
+  ctx.font = '0.44px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+  for (const h of m.hazards) {
+    const p = hazardPos(h, t);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, HR, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fill();
+    ctx.fillStyle = '#000';   // ต้องเป็นสีทึบ ไม่งั้นอีโมจิจะจางตาม fillStyle
+    ctx.fillText(st.hazIcon, p.x, p.y + 0.02);
+  }
+
+  // เส้นที่ลาก
+  if (G.trail.length > 1 && (G.dragging || G.dead)) {
+    ctx.beginPath();
+    ctx.moveTo(G.trail[0].x, G.trail[0].y);
+    for (let i = 1; i < G.trail.length; i++) ctx.lineTo(G.trail[i].x, G.trail[i].y);
+    ctx.lineWidth = 2 * PR;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = G.dead ? '#ff3b3b' : st.trail;
+    ctx.globalAlpha = 0.85;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  // หัวของเส้น (ตำแหน่งนิ้ว)
+  if (G.dragging) {
+    ctx.beginPath();
+    ctx.arc(G.pos.x, G.pos.y, PR, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 0.05;
+    ctx.strokeStyle = st.trail;
+    ctx.stroke();
+  }
+}
+
+function loop() {
+  const now = performance.now();
+  tick(now);
+  draw(now / 1000);
+  requestAnimationFrame(loop);
+}
+
+// ---------- ปุ่มต่าง ๆ ----------
+$('btnMenu').onclick = openMenu;
+$('btnToMenu').onclick = openMenu;
+$('btnRestart').onclick = () => { if (G.maze) startStage(G.stageIdx); };
+$('btnNext').onclick = () => { if (G.stageIdx < STAGES.length - 1) startStage(G.stageIdx + 1); };
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', layout);
+
+// ---------- เริ่มเกม ----------
+layout();
+openMenu();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
